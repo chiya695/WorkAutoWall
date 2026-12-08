@@ -5,12 +5,12 @@
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- 读取存储权限：MIUI 的 WallpaperManager 需要 READ_EXTERNAL_STORAGE，API 33+ 需要 READ_MEDIA_IMAGES -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-    <!-- 所有文件访问权限：Android 11+ 用于绕过 MIUI/HyperOS 的 WallpaperManager 权限检查 -->
+    <!-- 所有文件访问权限：Android 11+ 读取当前壁纸（用于备份）的唯一途径，第二阶段将移除 -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
     <application
+        android:name=".WorkAutoWallApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -20,9 +20,11 @@
 
         <!-- 主Activity：透明主题，singleTop启动模式 -->
         <!-- configChanges：防止壁纸变更触发的 config change 导致 Activity 销毁重建（MIUI/HyperOS 兼容） -->
+        <!-- excludeFromRecents：本任务只用于一次性切换，避免从最近任务重新进入时意外再切换一次 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:excludeFromRecents="true"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|uiMode|keyboard|keyboardHidden|navigation|mcc|mnc|locale|smallestScreenSize|density|touchscreen|fontScale|fontWeightAdjustment"
             android:theme="@style/Theme.WallpaperSwitcher.Transparent">
@@ -37,31 +39,29 @@
         </activity>
 
         <!-- 设置Activity -->
+        <!-- 独立 taskAffinity：与桌面图标的任务分开。否则设置页留在后台时，
+             点桌面图标只会把设置页调回前台，而不会执行切换 -->
         <activity
             android:name=".SettingsActivity"
             android:exported="true"
-            android:label="@string/settings_title">
-            <!-- 允许磁贴服务长按启动 -->
+            android:label="@string/settings_title"
+            android:taskAffinity="com.chiya.workautowall.settings">
+            <!-- 长按快捷设置磁贴时系统查找此 action 打开设置界面 -->
             <intent-filter>
-                <action android:name="com.chiya.workautowall.OPEN_SETTINGS" />
-                <category android:name="android.intent.category.DEFAULT" />
+                <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
         </activity>
 
-        <!-- 快捷设置磁贴服务 -->
+        <!-- 快捷设置磁贴服务（标准模式：每次展开通知栏都会刷新状态） -->
         <service
             android:name=".WallpaperTileService"
             android:exported="true"
-            android:icon="@drawable/ic_tile_switch"
-            android:label="@string/tile_label_switch"
+            android:icon="@drawable/ic_tile_work"
+            android:label="@string/tile_label"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
             </intent-filter>
-            <!-- 长按磁贴进入设置界面 -->
-            <meta-data
-                android:name="android.service.quicksettings.ACTIVE_TILE"
-                android:value="true" />
         </service>
 
     </application>

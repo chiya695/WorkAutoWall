@@ -117,49 +117,6 @@
             android:background="@color/colorDisabled"
             android:layout_marginBottom="16dp" />
 
-        <!-- 延迟时间设置区域 -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/delay_time_label"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:textColor="@color/colorOnBackground"
-            android:layout_marginBottom="8dp" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:layout_marginBottom="24dp">
-
-            <SeekBar
-                android:id="@+id/seekBarDelay"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="5"
-                android:progress="2"
-                android:layout_marginEnd="16dp" />
-
-            <TextView
-                android:id="@+id/tvDelayValue"
-                android:layout_width="50dp"
-                android:layout_height="wrap_content"
-                android:text="7秒"
-                android:textSize="16sp"
-                android:textColor="@color/colorOnBackground"
-                android:gravity="center" />
-        </LinearLayout>
-
-        <!-- 分隔线 -->
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:background="@color/colorDisabled"
-            android:layout_marginBottom="16dp" />
-
         <!-- 使用说明 -->
         <TextView
             android:layout_width="match_parent"

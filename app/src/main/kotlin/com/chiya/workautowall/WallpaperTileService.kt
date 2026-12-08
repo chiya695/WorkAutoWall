@@ -1,29 +1,30 @@
 package com.chiya.workautowall
 
-import android.Manifest
+import android.annotation.SuppressLint
+import android.app.PendingIntent
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
-import android.net.Uri
 import android.os.Build
-import android.os.Environment
-import android.provider.Settings
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
-import android.util.Log
 import android.widget.Toast
-import androidx.core.content.ContextCompat
-import com.chiya.workautowall.util.AppPreferences
-import com.chiya.workautowall.util.WallpaperHelper
+import com.chiya.workautowall.util.AppLog
+import com.chiya.workautowall.util.StoragePermission
+import com.chiya.workautowall.util.WallpaperSwitcher
+import com.chiya.workautowall.util.WallpaperSwitcher.Mode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /**
- * 快捷设置磁贴服务
+ * 快捷设置磁贴
  *
- * 提供下拉通知栏快捷切换壁纸功能：
- * - 点击磁贴：执行壁纸切换（上班/下班模式自动判断）
- * - 长按磁贴：进入设置界面（不执行切换）
+ * - 点击：在工作壁纸 / 个人壁纸之间切换
+ * - 长按：进入设置界面（SettingsActivity 声明了 QS_TILE_PREFERENCES）
+ * - 磁贴亮起 + 公文包图标 = 工作模式；熄灭 + 房子图标 = 生活模式
+ * - Android 10+ 副标题显示当前模式或"切换中…"（HyperOS 控制中心不显示副标题，以图标和亮灭为准）
  *
- * 需要 Android 7.0+ (API 24+)
+ * 使用标准（非 ACTIVE_TILE）模式：每次展开通知栏时系统调用 onStartListening，
+ * 因此无论壁纸是从桌面图标、设置页还是磁贴切换的，磁贴都能显示最新状态。
  */
 class WallpaperTileService : TileService() {
 
@@ -31,206 +32,96 @@ class WallpaperTileService : TileService() {
         private const val TAG = "WallpaperTileService"
     }
 
-    override fun onTileAdded() {
-        super.onTileAdded()
-        Log.d(TAG, "Tile added")
-        updateTileState()
-    }
+    private var listeningJob: Job? = null
 
     override fun onStartListening() {
         super.onStartListening()
-        Log.d(TAG, "Start listening")
-        updateTileState()
+        val switcher = app.switcher
+        switcher.refresh()
+        listeningJob?.cancel()
+        listeningJob = app.appScope.launch {
+            switcher.state.collect { render(it) }
+        }
+    }
+
+    override fun onStopListening() {
+        listeningJob?.cancel()
+        listeningJob = null
+        super.onStopListening()
     }
 
     override fun onClick() {
         super.onClick()
-        Log.d(TAG, "Tile clicked")
+        val switcher = app.switcher
+        val state = switcher.state.value
+        AppLog.d(TAG, "Tile clicked, state=$state")
 
-        // 检查是否有工作壁纸设置
-        val preferences = AppPreferences(this)
-        val workWallpaperPath = preferences.getWorkWallpaperPath()
+        if (state.busy) return
 
-        if (workWallpaperPath.isNullOrEmpty()) {
-            // 没有设置工作壁纸，提示用户
-            Toast.makeText(this, getString(R.string.no_work_wallpaper_hint), Toast.LENGTH_SHORT).show()
-            return
+        // 只有切到工作壁纸时需要读取并备份当前壁纸；恢复个人壁纸不需要任何权限
+        if (state.mode == Mode.PERSONAL) {
+            if (!state.hasWorkWallpaper) {
+                Toast.makeText(applicationContext, R.string.no_work_wallpaper_hint, Toast.LENGTH_SHORT).show()
+                openActivity(SettingsActivity::class.java)
+                return
+            }
+            if (!StoragePermission.isGranted(this)) {
+                // 磁贴无法申请权限，交给 MainActivity 申请，授权后它会继续完成切换
+                openActivity(MainActivity::class.java)
+                return
+            }
         }
 
-        // 检查权限
-        if (!hasStoragePermission()) {
-            Toast.makeText(this, getString(R.string.permission_denied_hint), Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        // 执行壁纸切换
-        performWallpaperSwitch()
-    }
-
-    override fun onTileRemoved() {
-        super.onTileRemoved()
-        Log.d(TAG, "Tile removed")
+        app.launchSwitch("tile") { toggle() }
     }
 
     /**
-     * 更新磁贴状态
-     *
-     * 根据备份文件存在性更新磁贴图标和状态：
-     * - 有备份：显示恢复图标（下班模式）
-     * - 无备份：显示切换图标（上班模式）
+     * 根据切换器状态刷新磁贴外观
      */
-    private fun updateTileState() {
+    private fun render(state: WallpaperSwitcher.State) {
         val tile = qsTile ?: return
+        val isWork = state.mode == Mode.WORK
 
-        val wallpaperHelper = WallpaperHelper(this)
-        val hasBackup = wallpaperHelper.hasBackup()
-
-        // 更新磁贴状态
-        tile.state = Tile.STATE_ACTIVE
-
-        // 更新图标
+        tile.state = if (isWork) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.label = getString(R.string.tile_label)
         tile.icon = Icon.createWithResource(
             this,
-            if (hasBackup) R.drawable.ic_tile_restore else R.drawable.ic_tile_switch
+            if (isWork) R.drawable.ic_tile_work else R.drawable.ic_tile_personal
         )
-
-        // 更新标签
-        tile.label = getString(
-            if (hasBackup) R.string.tile_label_restore else R.string.tile_label_switch
-        )
-
-        // 更新内容描述
         tile.contentDescription = getString(
-            if (hasBackup) R.string.tile_content_desc_restore else R.string.tile_content_desc_switch
+            if (isWork) R.string.tile_content_desc_restore else R.string.tile_content_desc_switch
         )
-
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            tile.subtitle = getString(
+                when {
+                    state.busy -> R.string.tile_subtitle_switching
+                    isWork -> R.string.mode_work
+                    else -> R.string.mode_personal
+                }
+            )
+        }
         tile.updateTile()
     }
 
     /**
-     * 检查是否有存储权限
+     * 收起通知栏并打开 Activity；锁屏状态下先要求解锁
      */
-    private fun hasStoragePermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            Environment.isExternalStorageManager()
-        } else {
-            ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            ) == PackageManager.PERMISSION_GRANTED
-        }
-    }
-
-    /**
-     * 执行壁纸切换核心逻辑
-     *
-     * 与 MainActivity.performWallpaperSwitch() 相同的逻辑
-     */
-    private fun performWallpaperSwitch() {
-        val wallpaperHelper = WallpaperHelper(this)
-
-        try {
-            if (wallpaperHelper.hasBackup()) {
-                // 有备份 → 下班模式：恢复原壁纸
-                handleOffWorkMode(wallpaperHelper)
+    @SuppressLint("StartActivityAndCollapseDeprecated") // Intent 版本仅在 Android 13 及以下调用
+    private fun openActivity(activityClass: Class<*>) {
+        val launch = {
+            val intent = Intent(this, activityClass).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                // Android 14+ 只能使用 PendingIntent 版本，Intent 版本会抛 UnsupportedOperationException
+                val pendingIntent = PendingIntent.getActivity(
+                    this, 0, intent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                )
+                startActivityAndCollapse(pendingIntent)
             } else {
-                // 无备份 → 上班模式：切换到工作壁纸
-                handleWorkMode(wallpaperHelper)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Wallpaper switch failed with exception", e)
-            showToast(getString(R.string.wallpaper_switch_failed))
-        }
-
-        // 更新磁贴状态
-        updateTileState()
-    }
-
-    /**
-     * 处理上班模式
-     */
-    private fun handleWorkMode(wallpaperHelper: WallpaperHelper) {
-        val preferences = AppPreferences(this)
-        var workWallpaperPath = preferences.getWorkWallpaperPath()
-
-        if (workWallpaperPath.isNullOrEmpty()) {
-            showToast(getString(R.string.no_work_wallpaper_hint))
-            return
-        }
-
-        // 检查工作壁纸文件是否存在，尝试自动修正路径
-        var workFile = java.io.File(workWallpaperPath)
-        if (!workFile.exists()) {
-            val correctedPath = tryAlternativeExtension(workWallpaperPath)
-            if (correctedPath != null) {
-                preferences.setWorkWallpaperPath(correctedPath)
-                workFile = java.io.File(correctedPath)
+                @Suppress("DEPRECATION")
+                startActivityAndCollapse(intent)
             }
         }
-
-        if (!workFile.exists()) {
-            preferences.setWorkWallpaperPath("")
-            showToast(getString(R.string.no_work_wallpaper_hint))
-            return
-        }
-
-        // 备份当前壁纸
-        val backupSuccess = wallpaperHelper.backupCurrentWallpaper()
-        if (!backupSuccess) {
-            showToast(getString(R.string.wallpaper_switch_failed))
-            return
-        }
-
-        // 获取并设置工作壁纸
-        val workBitmap = wallpaperHelper.getWorkWallpaperBitmap()
-        if (workBitmap == null) {
-            wallpaperHelper.deleteBackup()
-            showToast(getString(R.string.wallpaper_switch_failed))
-            return
-        }
-
-        val setSuccess = wallpaperHelper.setWorkWallpaper(workBitmap)
-        workBitmap.recycle()
-
-        if (setSuccess) {
-            showToast(getString(R.string.work_wallpaper_set_success))
-        } else {
-            wallpaperHelper.restoreBackupWallpaper()
-            showToast(getString(R.string.wallpaper_switch_failed))
-        }
-    }
-
-    /**
-     * 处理下班模式
-     */
-    private fun handleOffWorkMode(wallpaperHelper: WallpaperHelper) {
-        val restoreSuccess = wallpaperHelper.restoreBackupWallpaper()
-        if (restoreSuccess) {
-            showToast(getString(R.string.personal_wallpaper_restored))
-        } else {
-            showToast(getString(R.string.wallpaper_switch_failed))
-        }
-    }
-
-    /**
-     * 尝试使用替代扩展名查找文件
-     */
-    private fun tryAlternativeExtension(path: String): String? {
-        val alternativePath = when {
-            path.endsWith(".jpg", ignoreCase = true) -> path.dropLast(4) + ".png"
-            path.endsWith(".png", ignoreCase = true) -> path.dropLast(4) + ".jpg"
-            else -> return null
-        }
-        val alternativeFile = java.io.File(alternativePath)
-        return if (alternativeFile.exists()) alternativePath else null
-    }
-
-    /**
-     * 显示 Toast 提示
-     *
-     * TileService 需要使用 applicationContext 来显示 Toast
-     */
-    private fun showToast(message: String) {
-        Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
+        if (isLocked) unlockAndRun { launch() } else launch()
     }
 }
