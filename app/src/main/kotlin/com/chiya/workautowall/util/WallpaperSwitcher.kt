@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.annotation.StringRes
 import com.chiya.workautowall.R
+import com.chiya.workautowall.util.WallpaperHelper.CropSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,6 +36,8 @@ class WallpaperSwitcher(context: Context) {
     data class State(
         val mode: Mode,
         val hasWorkWallpaper: Boolean,
+        /** 工作壁纸文件变化时改变，设置页据此刷新预览 */
+        val workWallpaperStamp: Long = 0L,
         val busy: Boolean = false
     )
 
@@ -71,13 +74,37 @@ class WallpaperSwitcher(context: Context) {
     suspend fun restorePersonal(): SwitchResult = runSwitch { doRestorePersonal() }
 
     /**
-     * 保存新的工作壁纸；如果当前处于工作模式，立即应用新壁纸（不影响已备份的个人壁纸）
-     *
-     * @return 保存是否成功
+     * 把相册选中的图片复制为待裁剪文件（只写待裁剪文件，不影响当前工作壁纸，无需互斥）
      */
-    suspend fun saveWorkWallpaper(uri: Uri): Boolean {
+    suspend fun importPendingWorkWallpaper(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        helper.importPendingFromUri(uri)
+    }
+
+    /** 用户取消裁剪时丢弃待裁剪文件 */
+    suspend fun discardPendingWorkWallpaper() = withContext(Dispatchers.IO) {
+        helper.discardPending()
+    }
+
+    /**
+     * "重新调整范围"前确保原图存在（兼容旧版本只保存了未裁剪工作壁纸的情况）
+     *
+     * @return 原图可用；正在切换时返回 false
+     */
+    suspend fun prepareRecrop(): Boolean = exclusive { helper.ensureOriginal() } ?: false
+
+    suspend fun loadSavedCrop(): CropMath.Box? = withContext(Dispatchers.IO) { helper.loadSavedCrop() }
+
+    suspend fun loadCropPreview(source: CropSource, maxSide: Int): WallpaperHelper.CropPreview? =
+        withContext(Dispatchers.IO) { helper.loadCropPreview(source, maxSide) }
+
+    /**
+     * 按裁剪区域保存工作壁纸；如果当前处于工作模式，立即应用新壁纸（不影响已备份的个人壁纸）
+     *
+     * @return 保存是否成功；正在切换时返回 false
+     */
+    suspend fun saveCroppedWorkWallpaper(source: CropSource, crop: CropMath.Box): Boolean {
         return exclusive {
-            val saved = helper.saveWorkWallpaperFromUri(uri)
+            val saved = helper.saveCroppedWorkWallpaper(source, crop)
             if (saved && helper.hasBackup() && !helper.applyWorkWallpaper()) {
                 AppLog.w(TAG, "New work wallpaper saved but could not be applied")
             }
@@ -155,6 +182,7 @@ class WallpaperSwitcher(context: Context) {
 
     private fun readState() = State(
         mode = if (helper.hasBackup()) Mode.WORK else Mode.PERSONAL,
-        hasWorkWallpaper = helper.hasWorkWallpaper()
+        hasWorkWallpaper = helper.hasWorkWallpaper(),
+        workWallpaperStamp = helper.workWallpaperStamp()
     )
 }

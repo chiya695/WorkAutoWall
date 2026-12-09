@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- 读取存储权限：MIUI 的 WallpaperManager 需要 READ_EXTERNAL_STORAGE，API 33+ 需要 READ_MEDIA_IMAGES -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
-    <!-- 所有文件访问权限：Android 11+ 读取当前壁纸（用于备份）的唯一途径，第二阶段将移除 -->
+    <!-- 所有文件访问权限：Android 11+ 读取当前壁纸（用于备份生活壁纸）的唯一途径，不可移除 -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
 
@@ -51,6 +51,13 @@
                 <action android:name="android.service.quicksettings.action.QS_TILE_PREFERENCES" />
             </intent-filter>
         </activity>
+
+        <!-- 工作壁纸裁剪页：与设置页同一任务，不对外暴露 -->
+        <activity
+            android:name=".CropActivity"
+            android:exported="false"
+            android:label="@string/crop_title"
+            android:taskAffinity="com.chiya.workautowall.settings" />
 
         <!-- 快捷设置磁贴服务（标准模式：每次展开通知栏都会刷新状态） -->
         <service

@@ -33,11 +33,14 @@
             android:textColor="@color/colorOnBackground"
             android:layout_marginBottom="8dp" />
 
+        <!-- 工作壁纸已按屏幕比例裁剪，完整显示（不再二次裁剪），所见即壁纸显示范围 -->
         <ImageView
             android:id="@+id/ivWallpaperPreview"
-            android:layout_width="match_parent"
-            android:layout_height="200dp"
-            android:scaleType="centerCrop"
+            android:layout_width="wrap_content"
+            android:layout_height="240dp"
+            android:minWidth="110dp"
+            android:adjustViewBounds="true"
+            android:scaleType="fitCenter"
             android:background="@color/colorPlaceholder"
             android:src="@drawable/ic_placeholder_wallpaper"
             android:contentDescription="@string/content_desc_wallpaper_preview"
@@ -51,6 +54,16 @@
             android:text="@string/select_work_wallpaper"
             android:textSize="16sp"
             android:layout_marginBottom="8dp" />
+
+        <!-- 重新调整显示范围（从原图重新裁剪） -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnRecropWallpaper"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/recrop_work_wallpaper"
+            android:textSize="16sp"
+            android:layout_marginBottom="8dp"
+            style="@style/Widget.Material3.Button.OutlinedButton" />
 
         <!-- 手动设置工作壁纸按钮 -->
         <com.google.android.material.button.MaterialButton
@@ -109,6 +122,33 @@
             app:backgroundTint="@color/colorWarning"
             android:enabled="false"
             android:alpha="0.5" />
+
+        <!-- 分隔线 -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/colorDisabled"
+            android:layout_marginBottom="16dp" />
+
+        <!-- 本机屏幕信息 -->
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/screen_info_title"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="@color/colorOnBackground"
+            android:layout_marginBottom="8dp" />
+
+        <TextView
+            android:id="@+id/tvScreenInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="14sp"
+            android:textColor="@color/colorOnBackground"
+            android:lineSpacingMultiplier="1.3"
+            android:textIsSelectable="true"
+            android:layout_marginBottom="24dp" />
 
         <!-- 分隔线 -->
         <View

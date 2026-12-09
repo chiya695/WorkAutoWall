@@ -34,6 +34,24 @@
     <string name="apply_work_wallpaper">手动设置工作壁纸</string>
     <string name="restore_original_wallpaper">手动恢复原壁纸</string>
 
+    <string name="recrop_work_wallpaper">重新调整显示范围</string>
+    <string name="image_import_failed">图片读取失败，请换一张试试</string>
+
+    <!-- 裁剪页 -->
+    <string name="crop_title">调整工作壁纸范围</string>
+    <string name="crop_hint">双指缩放、拖动图片，框内即为壁纸的显示范围</string>
+    <string name="crop_output_resolution">输出 %1$d × %2$d（屏幕 %3$d × %4$d）</string>
+    <string name="crop_low_resolution_warning">所选范围低于屏幕分辨率，壁纸可能不够清晰</string>
+    <string name="crop_reset">居中</string>
+    <string name="crop_saving">正在保存…</string>
+    <string name="crop_load_failed">图片加载失败</string>
+
+    <!-- 屏幕信息 -->
+    <string name="screen_info_title">本机屏幕</string>
+    <string name="screen_info_format">分辨率：%1$d × %2$d（%3$s）\n密度：%4$d dpi\n尺寸（估算）：%5$s\n桌面期望壁纸尺寸：%6$s\n设备：%7$s</string>
+    <string name="screen_info_inches">%.1f 英寸</string>
+    <string name="screen_info_size">%1$d × %2$d</string>
+    <string name="screen_info_unknown">未知</string>
     <!-- 模式 -->
     <string name="mode_work">工作模式</string>
     <string name="mode_personal">生活模式</string>

@@ -14,4 +14,6 @@
     <color name="colorPlaceholder">#FFE0E0E0</color>
     <color name="colorDisabled">#FFBDBDBD</color>
     <color name="colorWarning">#FFB00020</color>
+    <!-- 深色背景（裁剪页）上的警告文字 -->
+    <color name="colorWarningOnDark">#FFFFB4AB</color>
 </resources>

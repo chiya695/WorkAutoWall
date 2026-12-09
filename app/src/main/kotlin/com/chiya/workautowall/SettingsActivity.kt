@@ -2,6 +2,7 @@ package com.chiya.workautowall
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.widget.Toast
@@ -14,6 +15,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.chiya.workautowall.databinding.ActivitySettingsBinding
 import com.chiya.workautowall.util.AppLog
+import com.chiya.workautowall.util.ScreenInfo
+import com.chiya.workautowall.util.WallpaperHelper.CropSource
 import com.chiya.workautowall.util.WallpaperSwitcher
 import com.chiya.workautowall.util.WallpaperSwitcher.Mode
 import com.chiya.workautowall.util.WallpaperSwitcher.SwitchResult
@@ -22,9 +25,10 @@ import kotlinx.coroutines.launch
 /**
  * 设置界面
  *
- * 1. 工作壁纸预览与选择
+ * 1. 工作壁纸预览、选择（选图后进入 [CropActivity] 调整范围）、重新调整范围
  * 2. 手动切换到工作壁纸 / 恢复个人壁纸（按钮随当前模式启用或禁用）
  * 3. 备份管理（删除备份，带确认）
+ * 4. 本机屏幕信息（裁剪比例的依据）
  *
  * 也是快捷方式和磁贴长按（QS_TILE_PREFERENCES）的入口。
  */
@@ -46,6 +50,9 @@ class SettingsActivity : AppCompatActivity() {
         uri?.let { onWallpaperSelected(it) }
     }
 
+    /** 当前预览对应的工作壁纸版本；与状态中的版本不同时重新加载预览 */
+    private var previewStamp: Long? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
@@ -56,13 +63,14 @@ class SettingsActivity : AppCompatActivity() {
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
             )
         }
+        binding.btnRecropWallpaper.setOnClickListener { onRecropClick() }
         binding.btnApplyWorkWallpaper.setOnClickListener { onApplyWorkWallpaperClick() }
         binding.btnRestoreOriginalWallpaper.setOnClickListener {
             app.launchSwitch("settings") { restorePersonal() }
         }
         binding.btnDeleteBackup.setOnClickListener { showDeleteConfirmDialog() }
 
-        loadWallpaperPreview()
+        showScreenInfo()
 
         // 界面可见期间跟随切换器状态刷新（切换可能来自磁贴或桌面图标）
         lifecycleScope.launch {
@@ -78,6 +86,11 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun render(state: WallpaperSwitcher.State) {
+        // 工作壁纸可能在裁剪页、甚至本页被重建期间保存，统一按文件版本刷新预览
+        if (state.workWallpaperStamp != previewStamp) {
+            previewStamp = state.workWallpaperStamp
+            loadWallpaperPreview()
+        }
         val isWork = state.mode == Mode.WORK
         binding.tvBackupStatus.setText(
             when {
@@ -87,6 +100,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         )
         setButtonEnabled(binding.btnSelectWallpaper, !state.busy)
+        setButtonEnabled(binding.btnRecropWallpaper, !state.busy && state.hasWorkWallpaper)
         setButtonEnabled(binding.btnApplyWorkWallpaper, !state.busy && !isWork && state.hasWorkWallpaper)
         setButtonEnabled(binding.btnRestoreOriginalWallpaper, !state.busy && isWork)
         setButtonEnabled(binding.btnDeleteBackup, !state.busy && isWork)
@@ -122,17 +136,57 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * 选图后先复制为待裁剪文件，再进入裁剪页；确认裁剪前不影响当前工作壁纸
+     */
     private fun onWallpaperSelected(uri: Uri) {
         AppLog.d(TAG, "Wallpaper selected: $uri")
         lifecycleScope.launch {
-            val saved = switcher.saveWorkWallpaper(uri)
-            Toast.makeText(
-                this@SettingsActivity,
-                if (saved) R.string.work_wallpaper_saved else R.string.work_wallpaper_save_failed,
-                Toast.LENGTH_SHORT
-            ).show()
-            if (saved) loadWallpaperPreview()
+            if (switcher.importPendingWorkWallpaper(uri)) {
+                startActivity(CropActivity.intent(this@SettingsActivity, CropSource.PENDING))
+            } else {
+                Toast.makeText(this@SettingsActivity, R.string.image_import_failed, Toast.LENGTH_SHORT).show()
+            }
         }
+    }
+
+    private fun onRecropClick() {
+        lifecycleScope.launch {
+            if (switcher.prepareRecrop()) {
+                startActivity(CropActivity.intent(this@SettingsActivity, CropSource.ORIGINAL))
+            } else {
+                Toast.makeText(this@SettingsActivity, R.string.crop_load_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /**
+     * 展示本机屏幕信息（裁剪框比例的依据），同时写入日志便于排查不同机型的问题
+     */
+    private fun showScreenInfo() {
+        val info = ScreenInfo.read(this)
+        AppLog.i(TAG, "Screen: $info")
+        // 只记日志不在界面提示：HyperOS 桌面报告 2608×2608 的期望尺寸，但实测并不会再裁剪
+        // 屏幕比例的壁纸，界面提示会误导用户；保留日志以便排查其他桌面是否真的二次裁剪
+        if (info.launcherWantsWiderWallpaper) {
+            AppLog.i(
+                TAG,
+                "Launcher desires wider wallpaper (${info.desiredWallpaperWidth}x${info.desiredWallpaperHeight}), " +
+                    "system may rescale screen-ratio wallpapers"
+            )
+        }
+        val inches = info.diagonalInches?.let { getString(R.string.screen_info_inches, it) }
+            ?: getString(R.string.screen_info_unknown)
+        val desired = if (info.desiredWallpaperWidth > 0 && info.desiredWallpaperHeight > 0) {
+            getString(R.string.screen_info_size, info.desiredWallpaperWidth, info.desiredWallpaperHeight)
+        } else {
+            getString(R.string.screen_info_unknown)
+        }
+        val device = "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}"
+        binding.tvScreenInfo.text = getString(
+            R.string.screen_info_format,
+            info.widthPx, info.heightPx, info.aspectLabel, info.densityDpi, inches, desired, device
+        )
     }
 
     private fun showDeleteConfirmDialog() {
