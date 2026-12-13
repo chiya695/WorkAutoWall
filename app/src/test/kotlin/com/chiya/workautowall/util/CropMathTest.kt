@@ -69,6 +69,40 @@ class CropMathTest {
     }
 
     @Test
+    fun clampSurvivesFloatErrorWhenImageExactlyCoversFrame() {
+        // 真机发现（ColorOS 移植包，1080x2400）：点"居中"后图片高度恰好铺满框，
+        // 浮点误差使下限 72.00012 > 上限 72.0，coerceIn 抛异常导致崩溃。
+        // 按 CropImageView 的布局方式遍历多种 View 尺寸与图片尺寸。
+        val padding = 72f
+        val aspects = listOf(1080f / 2400f, 1200f / 2608f, 9f / 16f)
+        val images = listOf(800 to 1424, 1600 to 2848, 4000 to 3000, 1000 to 4000, 1284 to 2778)
+        var checked = 0
+        for (aspect in aspects) {
+            for ((imageW, imageH) in images) {
+                for (viewH in 1200..2200) {
+                    val viewW = 1080f
+                    val availW = viewW - 2 * padding
+                    val availH = viewH - 2 * padding
+                    val (frameW, frameH) = if (availW / availH > aspect) {
+                        availH * aspect to availH
+                    } else {
+                        availW to availW / aspect
+                    }
+                    val left = (viewW - frameW) / 2f
+                    val top = (viewH - frameH) / 2f
+                    val box = Box(left, top, left + frameW, top + frameH)
+                    val t = CropMath.clamp(CropMath.defaultTransform(imageW, imageH, box), imageW, imageH, box)
+                    // 图片仍覆盖整个裁剪框（允许浮点误差）
+                    assertTrue(t.tx <= box.left + eps && t.tx + imageW * t.scale >= box.right - eps)
+                    assertTrue(t.ty <= box.top + eps && t.ty + imageH * t.scale >= box.bottom - eps)
+                    checked++
+                }
+            }
+        }
+        assertTrue(checked > 0)
+    }
+
+    @Test
     fun zoomKeepsFocusPointFixed() {
         val t = Transform(0.5f, 10f, 20f)
         val focusX = 300f

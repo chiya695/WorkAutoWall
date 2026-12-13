@@ -57,10 +57,19 @@ object CropMath {
         val minScale = coverScale(imageW, imageH, frame)
         val scale = t.scale.coerceIn(minScale, minScale * MAX_ZOOM)
         // 图片左边不能进入框内（tx ≤ frame.left），右边不能离开框（tx + w ≥ frame.right）
-        val tx = t.tx.coerceIn(frame.right - imageW * scale, frame.left)
-        val ty = t.ty.coerceIn(frame.bottom - imageH * scale, frame.top)
+        val tx = coerceInTolerant(t.tx, frame.right - imageW * scale, frame.left)
+        val ty = coerceInTolerant(t.ty, frame.bottom - imageH * scale, frame.top)
         return Transform(scale, tx, ty)
     }
+
+    /**
+     * 与 coerceIn 相同，但下限略大于上限时不抛异常，取两者中点
+     *
+     * 图片某一边恰好铺满裁剪框时，两端理论上相等，浮点误差可能使下限稍大
+     * （真机出现过 72.00012 > 72.0），coerceIn 会因区间为空而抛异常导致崩溃。
+     */
+    private fun coerceInTolerant(value: Float, min: Float, max: Float): Float =
+        if (min <= max) value.coerceIn(min, max) else (min + max) / 2f
 
     /**
      * 以 (focusX, focusY) 为中心缩放 [factor] 倍，焦点下的图片内容保持不动
