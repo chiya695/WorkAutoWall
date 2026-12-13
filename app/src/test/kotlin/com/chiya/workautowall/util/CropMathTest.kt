@@ -70,7 +70,7 @@ class CropMathTest {
 
     @Test
     fun clampSurvivesFloatErrorWhenImageExactlyCoversFrame() {
-        // 真机发现（ColorOS 移植包，1080x2400）：点"居中"后图片高度恰好铺满框，
+        // 真机发现（ColorOS 17，1080x2400）：点"居中"后图片高度恰好铺满框，
         // 浮点误差使下限 72.00012 > 上限 72.0，coerceIn 抛异常导致崩溃。
         // 按 CropImageView 的布局方式遍历多种 View 尺寸与图片尺寸。
         val padding = 72f
